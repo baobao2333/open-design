@@ -18,10 +18,7 @@
   "importMode": "normalized",
   "craft": {
     "applies": [],
-    "suggested": [
-      "color",
-      "accessibility-baseline"
-    ],
+    "suggested": [],
     "exemptions": []
   },
   "preview": {

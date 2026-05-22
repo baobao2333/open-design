@@ -101,7 +101,7 @@ import type {
   PreviewCommentMember,
   PreviewCommentTarget,
 } from '../types';
-import { ManualEditPanel, emptyManualEditDraft, type ManualEditDraft } from './ManualEditPanel';
+import { ManualEditPanel, emptyManualEditDraft, normalizeManualEditStyles, type ManualEditDraft } from './ManualEditPanel';
 import {
   applyManualEditPatch,
   isManualEditFullHtmlDocument,
@@ -110,7 +110,7 @@ import {
   readManualEditOuterHtml,
   readManualEditStyles,
 } from '../edit-mode/source-patches';
-import { MANUAL_EDIT_STYLE_PROPS, type ManualEditBridgeMessage, type ManualEditHistoryEntry, type ManualEditPatch, type ManualEditStyles, type ManualEditTarget } from '../edit-mode/types';
+import { MANUAL_EDIT_STYLE_PROPS, type ManualEditAlignAction, type ManualEditBridgeMessage, type ManualEditHistoryEntry, type ManualEditPatch, type ManualEditStyles, type ManualEditTarget } from '../edit-mode/types';
 import { isRenderableSketchJson, SketchPreview } from './SketchPreview';
 
 type TranslateFn = (key: keyof Dict, vars?: Record<string, string | number>) => string;
@@ -4299,6 +4299,13 @@ function HtmlViewer({
     win.postMessage({ type: 'od-edit-selected-target', id }, '*');
   }
 
+  function postManualEditAlign(action: ManualEditAlignAction) {
+    const win = iframeRef.current?.contentWindow;
+    const id = selectedManualEditTarget?.id;
+    if (!win || !id) return;
+    win.postMessage({ type: 'od-edit-align', id, action }, '*');
+  }
+
   function syncBridgeModes(target: HTMLIFrameElement | null = iframeRef.current) {
     const win = target?.contentWindow;
     if (!win) return;
@@ -4692,6 +4699,116 @@ function HtmlViewer({
       }
       if (data.type === 'od-edit-select') {
         void selectManualEditTarget(data.target);
+        return;
+      }
+      if (data.type === 'od-edit-direct-style') {
+        const id = String(data.id || data.target?.id || '');
+        if (!id) return;
+        if (selectedManualEditTargetIdRef.current !== id) {
+          if (!data.target) return;
+          selectedManualEditTargetIdRef.current = id;
+        }
+        const normalized = normalizeManualEditStyles(data.styles ?? {}, {
+          layoutEnabled: data.target?.isLayoutContainer ?? true,
+        });
+        if (!normalized.ok) {
+          setManualEditError(normalized.error);
+          return;
+        }
+        const directTarget = data.target;
+        if (directTarget) {
+          setSelectedManualEditTarget(directTarget);
+          setManualEditTargets((current) => {
+            const next = current.filter((target) => target.id !== directTarget.id);
+            return [directTarget, ...next];
+          });
+        }
+        setManualEditDraft((current) => ({
+          ...current,
+          styles: { ...current.styles, ...normalized.styles },
+        }));
+        void handleManualEditStyleChange(
+          id,
+          normalized.styles,
+          data.label?.trim() || `Style: ${directTarget?.label ?? id}`,
+        );
+        return;
+      }
+      if (data.type === 'od-edit-direct-styles') {
+        const changes: Array<{ id: string; styles: Partial<ManualEditStyles>; target?: ManualEditTarget }> = [];
+        for (const change of data.changes) {
+          const id = String(change.id || change.target?.id || '');
+          if (!id) return;
+          const normalized = normalizeManualEditStyles(change.styles ?? {}, {
+            layoutEnabled: change.target?.isLayoutContainer ?? true,
+          });
+          if (!normalized.ok) {
+            setManualEditError(normalized.error);
+            return;
+          }
+          changes.push({ id, styles: normalized.styles, target: change.target });
+        }
+        if (changes.length === 0 || changes.length !== data.changes.length) return;
+        const targets = changes.map((change) => change.target).filter((target): target is ManualEditTarget => Boolean(target));
+        if (targets.length > 0) {
+          setManualEditTargets((current) => {
+            const byId = new Map(current.map((target) => [target.id, target]));
+            targets.forEach((target) => byId.set(target.id, target));
+            return Array.from(byId.values());
+          });
+          const activeTarget = targets.find((target) => target.id === selectedManualEditTargetIdRef.current) ?? targets[targets.length - 1] ?? null;
+          if (activeTarget) {
+            setSelectedManualEditTarget(activeTarget);
+            const activeStyles = changes.find((change) => change.id === activeTarget.id)?.styles;
+            if (activeStyles) {
+              setManualEditDraft((current) => ({
+                ...current,
+                styles: { ...current.styles, ...activeStyles },
+              }));
+            }
+          }
+        }
+        void flushManualEditStyleSave().then((ok) => {
+          if (!ok) return;
+          void applyManualEdit(
+            { kind: 'set-style-batch', patches: changes.map(({ id, styles }) => ({ id, styles })) },
+            data.label?.trim() || 'Align selection',
+          );
+        });
+        return;
+      }
+      if (data.type === 'od-edit-remove') {
+        const id = String(data.id || data.target?.id || '');
+        if (!id || id === '__body__') return;
+        if (selectedManualEditTargetIdRef.current !== id) return;
+        void applyManualEdit(
+          { id, kind: 'remove-element' },
+          data.label?.trim() || `Delete: ${data.target?.label ?? id}`,
+        );
+        return;
+      }
+      if (data.type === 'od-edit-duplicate') {
+        const id = String(data.id || data.target?.id || '');
+        if (!id || id === '__body__') return;
+        void applyManualEdit(
+          { id, kind: 'duplicate-element', offsetX: data.offsetX, offsetY: data.offsetY },
+          data.label?.trim() || `Duplicate: ${data.target?.label ?? id}`,
+        );
+        return;
+      }
+      if (data.type === 'od-edit-duplicates') {
+        const id = String(data.id || data.target?.id || '');
+        if (!id || id === '__body__') return;
+        const duplicates = data.duplicates.filter((item) => Number.isFinite(item.offsetX) && Number.isFinite(item.offsetY));
+        if (duplicates.length === 0) return;
+        void applyManualEdit(
+          { id, kind: 'duplicate-elements', duplicates },
+          data.label?.trim() || `Duplicate: ${data.target?.label ?? id}`,
+        );
+        return;
+      }
+      if (data.type === 'od-edit-clear-selection') {
+        void clearManualEditTargetSelection();
         return;
       }
     }
@@ -6233,6 +6350,7 @@ function HtmlViewer({
                 onStyleChange={(id, styles, label) => {
                   void handleManualEditStyleChange(id, styles, label);
                 }}
+                onAlignTarget={postManualEditAlign}
                 onInvalidStyle={cancelManualEditPendingStyles}
                 onApplyPatch={(patch, label) => {
                   void applyManualEdit(patch, label);

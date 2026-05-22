@@ -41,6 +41,7 @@ export interface ManualEditStyles {
   marginRight: string;
   marginBottom: string;
   marginLeft: string;
+  transform: string;
   border: string;
   borderTopWidth: string;
   borderRightWidth: string;
@@ -70,8 +71,11 @@ export type ManualEditPatch =
   | { id: string; kind: 'set-text'; value: string }
   | { id: string; kind: 'set-link'; text: string; href: string }
   | { id: string; kind: 'set-image'; src: string; alt: string }
+  | { id: string; kind: 'duplicate-element'; offsetX: number; offsetY: number }
+  | { id: string; kind: 'duplicate-elements'; duplicates: Array<{ offsetX: number; offsetY: number }> }
   | { id: string; kind: 'remove-element' }
   | { kind: 'set-token'; token: string; value: string }
+  | { kind: 'set-style-batch'; patches: Array<{ id: string; styles: Partial<ManualEditStyles> }> }
   | { id: string; kind: 'set-style'; styles: Partial<ManualEditStyles> }
   | { id: string; kind: 'set-attributes'; attributes: Record<string, string> }
   | { id: string; kind: 'set-outer-html'; html: string }
@@ -104,10 +108,72 @@ export interface ManualEditPreviewAppliedMessage {
   error?: string;
 }
 
+export type ManualEditAlignAction =
+  | 'left'
+  | 'center'
+  | 'right'
+  | 'top'
+  | 'middle'
+  | 'bottom'
+  | 'distribute-horizontal'
+  | 'distribute-vertical';
+
+export interface ManualEditDirectStyleMessage {
+  type: 'od-edit-direct-style';
+  id: string;
+  styles: Partial<ManualEditStyles>;
+  target?: ManualEditTarget;
+  label?: string;
+}
+
+export interface ManualEditDirectStylesMessage {
+  type: 'od-edit-direct-styles';
+  changes: Array<{
+    id: string;
+    styles: Partial<ManualEditStyles>;
+    target?: ManualEditTarget;
+  }>;
+  label?: string;
+}
+
+export interface ManualEditRemoveMessage {
+  type: 'od-edit-remove';
+  id: string;
+  target?: ManualEditTarget;
+  label?: string;
+}
+
+export interface ManualEditDuplicateMessage {
+  type: 'od-edit-duplicate';
+  id: string;
+  offsetX: number;
+  offsetY: number;
+  target?: ManualEditTarget;
+  label?: string;
+}
+
+export interface ManualEditDuplicatesMessage {
+  type: 'od-edit-duplicates';
+  id: string;
+  duplicates: Array<{ offsetX: number; offsetY: number }>;
+  target?: ManualEditTarget;
+  label?: string;
+}
+
+export interface ManualEditClearSelectionMessage {
+  type: 'od-edit-clear-selection';
+}
+
 export type ManualEditBridgeMessage =
   | ManualEditTargetMessage
   | ManualEditSelectMessage
-  | ManualEditPreviewAppliedMessage;
+  | ManualEditPreviewAppliedMessage
+  | ManualEditDirectStyleMessage
+  | ManualEditDirectStylesMessage
+  | ManualEditRemoveMessage
+  | ManualEditDuplicateMessage
+  | ManualEditDuplicatesMessage
+  | ManualEditClearSelectionMessage;
 
 export const MANUAL_EDIT_STYLE_PROPS: readonly (keyof ManualEditStyles)[] = [
   'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing',
@@ -116,6 +182,7 @@ export const MANUAL_EDIT_STYLE_PROPS: readonly (keyof ManualEditStyles)[] = [
   'backgroundColor', 'opacity',
   'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
   'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
+  'transform',
   'border', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
   'borderStyle', 'borderColor', 'borderRadius',
 ];

@@ -19,6 +19,15 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
       : { ok: false, source, error: `Token not found: ${patch.token}` };
   }
 
+  if (patch.kind === 'set-style-batch') {
+    for (const item of patch.patches) {
+      const batchEl = findEditableElement(doc, item.id);
+      if (!batchEl) return { ok: false, source, error: `Target not found: ${item.id}` };
+      setInlineStyles(batchEl as HTMLElement, item.styles);
+    }
+    return { ok: true, source: serializeSource(doc, source) };
+  }
+
   const el = findEditableElement(doc, patch.id);
   if (!el) return { ok: false, source, error: `Target not found: ${patch.id}` };
 
@@ -47,6 +56,31 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
   } else if (patch.kind === 'set-outer-html') {
     const replaced = replaceOuterHtml(doc, el, patch.html);
     if (!replaced.ok) return { ok: false, source, error: replaced.error };
+  } else if (patch.kind === 'duplicate-element') {
+    if (!el.parentElement) {
+      return { ok: false, source, error: 'Cannot duplicate the root element.' };
+    }
+    const clone = el.cloneNode(true) as HTMLElement;
+    stripDuplicateIdentity(clone);
+    const current = readTranslate((clone as HTMLElement).style.transform);
+    setInlineStyles(clone, {
+      transform: translateStyle(current.x + patch.offsetX, current.y + patch.offsetY),
+    });
+    el.after(clone);
+  } else if (patch.kind === 'duplicate-elements') {
+    if (!el.parentElement) {
+      return { ok: false, source, error: 'Cannot duplicate the root element.' };
+    }
+    const anchor = el.nextSibling;
+    for (const item of patch.duplicates) {
+      const clone = el.cloneNode(true) as HTMLElement;
+      stripDuplicateIdentity(clone);
+      const current = readTranslate((clone as HTMLElement).style.transform);
+      setInlineStyles(clone, {
+        transform: translateStyle(current.x + item.offsetX, current.y + item.offsetY),
+      });
+      el.parentElement.insertBefore(clone, anchor);
+    }
   } else if (patch.kind === 'remove-element') {
     if (!el.parentElement) {
       return { ok: false, source, error: 'Cannot remove the root element.' };
@@ -157,6 +191,7 @@ function findEditableElement(doc: Document, id: string): Element | null {
     doc.querySelector(`[data-od-id="${cssEscape(id)}"]`) ??
     doc.querySelector(`[data-od-runtime-id="${cssEscape(id)}"]`) ??
     doc.querySelector(`[data-od-source-path="${cssEscape(id)}"]`) ??
+    doc.getElementById(id) ??
     findElementByPath(doc, id)
   );
 }
@@ -186,6 +221,30 @@ function setInlineStyles(el: HTMLElement, styles: Partial<ManualEditStyles>): vo
     if (typeof value !== 'string' || value.trim() === '') el.style.removeProperty(cssName);
     else el.style.setProperty(cssName, value.trim());
   }
+}
+
+function stripDuplicateIdentity(root: Element): void {
+  const nodes = [root, ...Array.from(root.querySelectorAll('*'))];
+  for (const node of nodes) {
+    node.removeAttribute('id');
+    node.removeAttribute('data-od-id');
+    node.removeAttribute('data-od-runtime-id');
+    node.removeAttribute('data-od-source-path');
+  }
+}
+
+function readTranslate(value: string): { x: number; y: number } {
+  const match = value.trim().match(/^translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px\s*\)$/i);
+  return match ? { x: Number(match[1]), y: Number(match[2]) } : { x: 0, y: 0 };
+}
+
+function translateStyle(x: number, y: number): string {
+  return `translate(${formatPx(x)}, ${formatPx(y)})`;
+}
+
+function formatPx(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return `${Object.is(rounded, -0) ? 0 : rounded}px`;
 }
 
 function setAttributes(el: Element, attributes: Record<string, string>): void {

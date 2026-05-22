@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { emptyManualEditStyles, type ManualEditHistoryEntry, type ManualEditPatch, type ManualEditStyles, type ManualEditTarget } from '../edit-mode/types';
+import { emptyManualEditStyles, type ManualEditAlignAction, type ManualEditHistoryEntry, type ManualEditPatch, type ManualEditStyles, type ManualEditTarget } from '../edit-mode/types';
 
 export interface ManualEditDraft {
   text: string;
@@ -33,6 +33,7 @@ export function ManualEditPanel({
   onClearSelection,
   onApplyPatch,
   onPickImage,
+  onAlignTarget,
   pageStylesEnabled = true,
 }: {
   targets: ManualEditTarget[];
@@ -50,6 +51,7 @@ export function ManualEditPanel({
   onInvalidStyle?: (id: string, keys: Array<keyof ManualEditStyles>) => void;
   onApplyPatch: (patch: ManualEditPatch, label: string) => void;
   onPickImage?: (file: File) => Promise<string | null>;
+  onAlignTarget?: (action: ManualEditAlignAction) => void;
   onError: (message: string) => void;
   onClearSelection: () => void;
   onCancelDraft: () => void;
@@ -91,6 +93,7 @@ export function ManualEditPanel({
             layoutEnabled={targetForInspector.isLayoutContainer}
             onClearSelection={onClearSelection}
             onChange={changeTargetStyle}
+            onAlign={onAlignTarget}
           />
         ) : !targetForInspector ? (
           <PageInspector
@@ -332,6 +335,12 @@ export function normalizeManualEditStyles(
       normalized.lineHeight = lineHeight;
       continue;
     }
+    if (rawKey === 'transform') {
+      const transform = normalizeTranslateTransformValue(value);
+      if (!transform) return { ok: false, error: 'Transform must be translate(xpx, ypx).' };
+      normalized.transform = transform;
+      continue;
+    }
     const options = SELECT_STYLE_OPTIONS[rawKey];
     if (options) {
       if (!options.includes(value)) return { ok: false, error: `${styleLabel(rawKey)} has an unsupported value.` };
@@ -361,6 +370,12 @@ function normalizeLineHeightValue(value: string): string | null {
   return null;
 }
 
+function normalizeTranslateTransformValue(value: string): string | null {
+  const match = value.trim().match(/^translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px\s*\)$/i);
+  if (!match) return null;
+  return `translate(${match[1]}px, ${match[2]}px)`;
+}
+
 function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim();
   if (/^#[0-9a-f]{6}$/i.test(trimmed)) return trimmed.toLowerCase();
@@ -376,12 +391,13 @@ function styleLabel(key: keyof ManualEditStyles): string {
 }
 
 function StyleInspector({
-  styles, layoutEnabled, onClearSelection, onChange,
+  styles, layoutEnabled, onClearSelection, onChange, onAlign,
 }: {
   styles: ManualEditStyles;
   layoutEnabled: boolean;
   onClearSelection: () => void;
   onChange: (key: keyof ManualEditStyles, value: string) => void;
+  onAlign?: (action: ManualEditAlignAction) => void;
 }) {
   const u = (key: keyof ManualEditStyles, value: string) => onChange(key, value);
 
@@ -392,6 +408,20 @@ function StyleInspector({
           Page
         </button>
       </div>
+      <Section title="ALIGN TO PARENT">
+        <div className="cc-align-grid">
+          {(['left', 'center', 'right', 'top', 'middle', 'bottom', 'distribute-horizontal', 'distribute-vertical'] as const).map((action) => (
+            <button
+              key={action}
+              type="button"
+              className="cc-align-btn"
+              onClick={() => onAlign?.(action)}
+            >
+              {alignActionLabel(action)}
+            </button>
+          ))}
+        </div>
+      </Section>
       <Section title="TYPOGRAPHY">
         <FontRow value={styles.fontFamily} onChange={(v) => u('fontFamily', v)} />
         <PairRow>
@@ -455,6 +485,17 @@ function StyleInspector({
       </Section>
     </div>
   );
+}
+
+function alignActionLabel(action: ManualEditAlignAction): string {
+  if (action === 'left') return 'Left';
+  if (action === 'center') return 'Center';
+  if (action === 'right') return 'Right';
+  if (action === 'top') return 'Top';
+  if (action === 'middle') return 'Middle';
+  if (action === 'distribute-horizontal') return 'H Space';
+  if (action === 'distribute-vertical') return 'V Space';
+  return 'Bottom';
 }
 
 function Section({ title, children, inactive }: { title: string; children: React.ReactNode; inactive?: boolean }) {
