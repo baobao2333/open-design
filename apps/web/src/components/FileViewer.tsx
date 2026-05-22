@@ -93,7 +93,7 @@ import {
   type PreviewCommentSnapshot,
 } from '../comments';
 import { applyPodMemberRemoval } from '../lib/pod-members';
-import { BoardComposerPopover } from './BoardComposerPopover';
+import { AnnotationHoverPopover, BoardComposerPopover } from './BoardComposerPopover';
 import type {
   ChatCommentAttachment,
   PreviewComment,
@@ -2935,6 +2935,7 @@ function buildPodSnapshot(input: {
     text: snapshot.text,
     position: snapshot.position,
     htmlHint: snapshot.htmlHint,
+    style: snapshot.style,
   }));
   const summary = selected
     .slice(0, 3)
@@ -3116,6 +3117,34 @@ function finiteBridgeInteger(value: unknown): number | undefined {
   if (!Number.isFinite(value)) return undefined;
   return clampBridgeCoordinate(value);
 }
+
+function normalizeAnnotationStyle(input: unknown): PreviewCommentSnapshot['style'] {
+  if (!input || typeof input !== 'object') return undefined;
+  const raw = input as Record<string, unknown>;
+  const style: NonNullable<PreviewCommentSnapshot['style']> = {};
+  for (const key of ANNOTATION_STYLE_KEYS) {
+    const value = raw[key];
+    if (typeof value !== 'string') continue;
+    const trimmed = value.replace(/\s+/g, ' ').trim();
+    if (trimmed) style[key] = trimmed.slice(0, 120);
+  }
+  return Object.keys(style).length > 0 ? style : undefined;
+}
+
+const ANNOTATION_STYLE_KEYS = [
+  'color',
+  'backgroundColor',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'textAlign',
+  'fontFamily',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'borderRadius',
+] as const;
 
 function clampBridgeCoordinate(value: unknown): number {
   const numeric = Number(value);
@@ -4336,6 +4365,7 @@ function HtmlViewer({
             height: clampBridgeCoordinate(item?.position?.height),
           },
           htmlHint: String(item?.htmlHint || ''),
+          style: normalizeAnnotationStyle(item?.style),
           selectionKind: 'element',
           memberCount: undefined,
         });
@@ -4436,6 +4466,7 @@ function HtmlViewer({
         height: clampBridgeCoordinate(data.position?.height),
       },
       htmlHint: String(data.htmlHint || ''),
+      style: normalizeAnnotationStyle(data.style),
       selectionKind: data.selectionKind === 'pod' ? 'pod' : 'element',
       memberCount: finiteBridgeInteger(data.memberCount),
       podMembers: Array.isArray(data.podMembers) ? data.podMembers : undefined,
@@ -5810,13 +5841,13 @@ function HtmlViewer({
                       className={`artifact-tool-menu-item${drawOverlayOpen ? ' active' : ''}`}
                       type="button"
                       data-testid="draw-overlay-toggle"
-                      title="Draw note"
+                      title="Draw annotation"
                       role="menuitem"
                       aria-pressed={drawOverlayOpen}
                       onClick={activateDrawTool}
                     >
                       <Icon name="draw" size={13} />
-                      <span>Draw note</span>
+                      <span>Draw annotation</span>
                     </button>
                   </div>
                 ) : null}
@@ -5843,18 +5874,18 @@ function HtmlViewer({
                 type="button"
                 data-testid="comment-mode-toggle"
                 title="Pick one element"
-                aria-label="Picker"
+                aria-label="Pick element"
                 aria-pressed={boardTool === 'inspect'}
                 onClick={() => activateBoard('inspect')}
               >
                 <Icon name="edit" size={13} />
-                <span>Picker</span>
+                <span>Pick element</span>
               </button>
               <button
                 className={`viewer-action${boardTool === 'pod' ? ' active' : ''}`}
                 type="button"
-                title="Draw a pod selection"
-                aria-label="Pods"
+                title="Draw a region annotation"
+                aria-label="Region"
                 aria-pressed={boardTool === 'pod'}
                 onClick={() => {
                   fireArtifactToolbarClick('pods');
@@ -5862,7 +5893,7 @@ function HtmlViewer({
                 }}
               >
                 <Icon name="draw" size={13} />
-                <span>Pods</span>
+                <span>Region</span>
               </button>
             </>
           ) : null}
@@ -6301,6 +6332,9 @@ function HtmlViewer({
                 t={t}
               />
             ) : null}
+            {boardMode && !activeCommentTarget && hoveredCommentTarget ? (
+              <AnnotationHoverPopover target={hoveredCommentTarget} />
+            ) : null}
             {boardMode ? (
               <CommentSidePanel
                 comments={visibleSideComments}
@@ -6335,6 +6369,7 @@ function HtmlViewer({
                     text: comment.text,
                     position: comment.position,
                     htmlHint: comment.htmlHint,
+                    style: comment.style,
                     selectionKind: comment.selectionKind ?? 'element',
                     memberCount: comment.memberCount,
                     podMembers: comment.podMembers,
@@ -6412,7 +6447,7 @@ function HtmlViewer({
                 and bails — clicks no-op silently. The static copy made
                 this look broken; the empty-state copy explains what's
                 missing and how to fix it. Mirrored across Inspect and
-                Picker because the failure surface is identical.
+                element-pick annotation mode because the failure surface is identical.
             */}
             {(inspectMode || (boardMode && boardTool === 'inspect'))
               && openHintBox
@@ -6432,7 +6467,7 @@ function HtmlViewer({
                     This artifact has no <code>data-od-id</code>{' '}
                     annotations yet — ask the agent to add them to the
                     sections you want to{' '}
-                    {inspectMode ? 'inspect' : 'comment on'}.
+                    {inspectMode ? 'inspect' : 'annotate'}.
                   </div>
                 ) : (
                   <div
@@ -6440,7 +6475,7 @@ function HtmlViewer({
                     data-testid="inspect-empty-hint"
                   >
                     Click any element with <code>data-od-id</code> to{' '}
-                    {inspectMode ? 'tune its style' : 'leave a comment'}.
+                    {inspectMode ? 'tune its style' : 'add an annotation'}.
                   </div>
                 )}
                 <button
